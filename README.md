@@ -27,3 +27,7 @@ The active browser parser is a separate implementation. Its supported PSD/PSB fe
 - Preserve upstream attribution and license notices for archived material.
 - Do not add user artwork, generated customer assets, credentials, or licensed Spine binaries.
 - Do not restore an execution workflow for the archived source.
+
+## PSD → Spine 3.8
+
+[psd-to-spine38/](psd-to-spine38/) is a separate browser page, not part of the archive above and not yet verified with Photopea or Spine Editor.
