@@ -1,11 +1,20 @@
 from __future__ import annotations
-import os, shutil, tempfile
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from psd_to_spine import convert_psd, make_archive
 
 app = FastAPI(title="Spine Scripts PSD Layer Converter", version="1.0.0")
+origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "*").split(",") if item.strip()]
+app.add_middleware(
+    CORSMiddleware, allow_origins=origins, allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"]
+)
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(90 * 1024 * 1024)))
 JOB_ROOT = Path(os.getenv("JOB_ROOT", "/tmp/spine-psd-jobs"))
 JOB_ROOT.mkdir(parents=True, exist_ok=True)
@@ -36,8 +45,11 @@ async def convert(file: UploadFile = File(...)):
             make_archive(package, archive)
         except Exception as exc:
             raise HTTPException(422, f"PSD export failed: {type(exc).__name__}: {exc}") from exc
-        return FileResponse(archive, media_type="application/zip",
-                            filename=f"{Path(filename).stem}-spine.zip")
+        return FileResponse(
+            archive, media_type="application/zip",
+            filename=f"{Path(filename).stem}-spine.zip",
+            background=BackgroundTask(shutil.rmtree, job_dir, ignore_errors=True)
+        )
     except Exception:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
