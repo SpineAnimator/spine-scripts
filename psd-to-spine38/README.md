@@ -1,22 +1,20 @@
-# PSD → Spine 3.8 service
+# Cloud PSD/PSB layer extraction client
 
-This directory contains the browser client for the hosted PSD conversion service. The browser does **not** parse PSD/PSB data and does not load Photopea or `ag-psd`.
+The browser client sends PSD/PSB bytes to the existing Spine Animator Worker. It does not parse PSD/PSB in the browser and does not load Photopea or `ag-psd`.
 
 ## Flow
 
 1. Create an upload at `POST /api/uploads`.
 2. Upload PSD/PSB in 2 MiB chunks to `PUT /api/uploads/{uploadId}/{part}`.
-3. Queue conversion at `POST /api/uploads/{uploadId}/complete`.
+3. Queue extraction at `POST /api/uploads/{uploadId}/complete`.
 4. Poll `GET /api/jobs/{jobId}` and download the ZIP from `GET /api/jobs/{jobId}/download`.
 
-The service accepts PSD/PSB up to 90 MiB. Conversion is processed by the service's configured GitHub Actions runner or scheduled fallback. The browser only transfers bytes and receives the result.
+The service accepts PSD/PSB up to 90 MiB. The existing GitHub Actions worker uses ImageMagick to extract a composite preview, transparent PNG layers, and `layers_manifest.json`.
 
-## Integration
+**Important:** the current worker output is a layer-extraction archive, not a finished Spine 3.8 `.json` + `images/` package. Native Spine package generation and Spine Editor validation remain separate unfinished work.
 
-Import `convertPsd` from `./service-client.js`. It accepts a File, reports progress through `onProgress`, and resolves to `{ blob, jobId, status }`. The default API points to the existing Spine Animator PSD Worker. Do not place credentials in browser code.
+## Integration and tests
 
-## Local test
+Import `convertPsd` from `./service-client.js`. It accepts a File, reports progress through `onProgress`, and resolves to `{ blob, jobId, status }`. The default API points to the existing PSD Worker. No credentials are embedded in the browser.
 
-Run `node --test psd-to-spine38/service-client.test.js`. Tests use mocked HTTP responses and do not submit artwork to the live service.
-
-A successful upload/queue response is not proof that conversion has completed. Offer the ZIP only after the job status becomes `succeeded`. On timeout, preserve the job ID so polling can resume without uploading again.
+Run `node --test psd-to-spine38/service-client.test.js` for mocked HTTP-flow tests.
