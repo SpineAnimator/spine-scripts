@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image
 from psd_tools import PSDImage
 from psd_to_spine import convert_psd, parse_layer_name, safe_name
+from app import app
+from fastapi.testclient import TestClient
 
 class ConverterTests(unittest.TestCase):
     def test_parses_spine_tags(self):
@@ -21,6 +23,23 @@ class ConverterTests(unittest.TestCase):
 
     def test_empty_name(self):
         self.assertEqual(parse_layer_name("")[0], "layer")
+
+    def test_http_upload_returns_zip_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "api-fixture.psd"
+            psd = PSDImage.new(mode="RGB", size=(20, 16))
+            psd.create_pixel_layer(Image.new("RGBA", (4, 5), (10, 20, 30, 255)), name="body", top=2, left=3)
+            psd.save(source)
+            client = TestClient(app)
+            response = client.post("/api/convert", files={"file": ("api-fixture.psd", source.read_bytes(), "application/octet-stream")})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["content-type"], "application/zip")
+            import io, zipfile
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                names = set(archive.namelist())
+                self.assertIn("api-fixture.json", names)
+                self.assertIn("images/body.png", names)
+                self.assertIn("layers_manifest.json", names)
 
     def test_real_psd_round_trip_exports_individual_layer_and_spine_json(self):
         with tempfile.TemporaryDirectory() as tmp:
