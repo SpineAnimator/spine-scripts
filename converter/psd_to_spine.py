@@ -20,7 +20,7 @@ def safe_name(value: str) -> str:
     return INVALID.sub("_", value).strip(" .") or "layer"
 
 def layer_image(layer: Any):
-    """Get this layer's own RGBA pixels, never its composited appearance."""
+    """Read this layer's own stored RGBA pixels, not its composite."""
     image = layer.topil()
     return image.convert("RGBA") if image is not None else None
 
@@ -32,32 +32,49 @@ def convert_psd(source: Path, output_dir: Path) -> dict[str, Any]:
     if canvas_w <= 0 or canvas_h <= 0:
         raise ValueError("PSD canvas dimensions are invalid")
     output_dir.mkdir(parents=True, exist_ok=True)
-    images_dir = output_dir / "images"
+    images_dir, masks_dir = output_dir / "images", output_dir / "masks"
     images_dir.mkdir(parents=True, exist_ok=True)
-    bones = [{"name": "root"}]
+    masks_dir.mkdir(parents=True, exist_ok=True)
+
+    bones: list[dict[str, Any]] = [{"name": "root"}]
     bone_names = {"root"}
-    slots, layer_manifest, used_filenames, skipped = [], [], set(), []
+    bone_world = {"root": (0.0, 0.0)}
+    slots: list[dict[str, Any]] = []
     skin_attachments: dict[str, dict[str, dict[str, Any]]] = {}
+    layer_manifest: list[dict[str, Any]] = []
+    used_filenames: set[str] = set()
+    skipped: list[str] = []
 
     def unique_name(raw: str) -> str:
-        base, candidate, number = safe_name(raw), safe_name(raw), 2
+        base = safe_name(raw)
+        candidate, number = base, 2
         while candidate in used_filenames:
             candidate, number = f"{base}-{number}", number + 1
         used_filenames.add(candidate)
         return candidate
 
-    def walk(group: Any, parent_bone="root", inherited_visible=True,
-             inherited_opacity=1.0, parent_path=()):
-        for layer in reversed(list(group)):  # PSD top-to-bottom; Spine draw order bottom-to-top
+    def walk(group: Any, parent_bone: str = "root",
+             inherited_visible: bool = True, inherited_opacity: float = 1.0,
+             parent_path: tuple[str, ...] = ()) -> None:
+        # psd-tools 1.8+ exposes children in stable bottom-to-top document order.
+        for layer in group:
             raw_name = getattr(layer, "name", "") or "layer"
             name, tags = parse_layer_name(raw_name)
             visible = inherited_visible and bool(getattr(layer, "visible", True))
-            opacity = inherited_opacity * float(getattr(layer, "opacity", 255)) / 255.0
+            layer_opacity = float(getattr(layer, "opacity", 255)) / 255.0
+            effective_opacity = inherited_opacity * layer_opacity
             path = parent_path + (raw_name,)
+            left, top, right, bottom = (int(v) for v in layer.bbox)
+            is_group = bool(getattr(layer, "is_group", lambda: False)())
+            is_clipped = bool(getattr(layer, "clipping", False))
+            has_mask = bool(getattr(layer, "has_mask", lambda: False)())
+            has_effects = bool(getattr(layer, "has_effects", lambda: False)())
+            has_vector_mask = bool(getattr(layer, "has_vector_mask", lambda: False)())
+
             if not visible or "ignore" in tags:
                 skipped.append("/".join(path))
                 continue
-            is_group = bool(getattr(layer, "is_group", lambda: False)())
+
             current_bone = parent_bone
             if is_group:
                 if "bone" in tags:
@@ -65,49 +82,84 @@ def convert_psd(source: Path, output_dir: Path) -> dict[str, Any]:
                     bone_name, suffix = requested, 2
                     while bone_name in bone_names:
                         bone_name, suffix = f"{requested}-{suffix}", suffix + 1
-                    left, top, right, bottom = (float(v) for v in layer.bbox)
-                    bx = (left + right) / 2.0 - canvas_w / 2.0
-                    by = canvas_h / 2.0 - (top + bottom) / 2.0
-                    bones.append({"name": bone_name, "parent": parent_bone,
-                                  "x": round(bx, 4), "y": round(by, 4)})
+                    world_x = (left + right) / 2.0 - canvas_w / 2.0
+                    world_y = canvas_h / 2.0 - (top + bottom) / 2.0
+                    parent_x, parent_y = bone_world[parent_bone]
+                    bones.append({
+                        "name": bone_name, "parent": parent_bone,
+                        "x": round(world_x - parent_x, 4),
+                        "y": round(world_y - parent_y, 4)
+                    })
                     bone_names.add(bone_name)
+                    bone_world[bone_name] = (world_x, world_y)
                     current_bone = bone_name
-                walk(layer, current_bone, visible, opacity, path)
+                layer_manifest.append({
+                    "name": raw_name, "path": list(path), "kind": getattr(layer, "kind", "group"),
+                    "is_group": True, "x": left, "y": top, "width": right-left,
+                    "height": bottom-top, "visible": visible,
+                    "opacity": round(effective_opacity, 6), "blend_mode": str(getattr(layer, "blend_mode", "normal")),
+                    "has_mask": has_mask, "has_vector_mask": has_vector_mask,
+                    "has_effects": has_effects, "clipping": is_clipped,
+                    "bone": current_bone
+                })
+                walk(layer, current_bone, visible, effective_opacity, path)
                 continue
 
             image = layer_image(layer)
             if image is None or image.width <= 0 or image.height <= 0:
                 skipped.append("/".join(path) + " (no raster pixels)")
                 continue
-            left, top, right, bottom = (int(v) for v in layer.bbox)
+
             filename = unique_name(name)
-            image.save(images_dir / f"{filename}.png", format="PNG", optimize=True)
+            png_rel = f"images/{filename}.png"
+            image.save(output_dir / png_rel, format="PNG", optimize=True)
+
+            mask_rel = None
+            mask = getattr(layer, "mask", None)
+            if mask is not None:
+                mask_image = mask.topil()
+                if mask_image is not None:
+                    mask_filename = f"{filename}-mask.png"
+                    mask_image.save(masks_dir / mask_filename, format="PNG", optimize=True)
+                    mask_rel = f"masks/{mask_filename}"
+
             slot_name = safe_name(tags.get("slot") or name)
-            if any(s["name"] == slot_name for s in slots):
+            if any(slot["name"] == slot_name for slot in slots):
                 slot_name = f"{slot_name}-{len(slots)+1}"
             skin_name = safe_name(tags.get("skin") or "default")
-            cx, cy = left + image.width / 2.0, top + image.height / 2.0
-            alpha = max(0, min(255, round(opacity * 255)))
-            slots.append({"name": slot_name, "bone": current_bone,
-                          "attachment": filename, "color": f"ffffff{alpha:02x}"})
+            center_x = left + image.width / 2.0
+            center_y = top + image.height / 2.0
+            bone_x, bone_y = bone_world[current_bone]
+            attachment_x = center_x - canvas_w / 2.0 - bone_x
+            attachment_y = canvas_h / 2.0 - center_y - bone_y
+            alpha = max(0, min(255, round(effective_opacity * 255)))
+
+            slots.append({
+                "name": slot_name, "bone": current_bone,
+                "attachment": filename, "color": f"ffffff{alpha:02x}"
+            })
             attachment = {
                 "type": "region", "name": filename, "path": filename,
-                "x": round(cx - canvas_w / 2.0, 4),
-                "y": round(canvas_h / 2.0 - cy, 4),
+                "x": round(attachment_x, 4), "y": round(attachment_y, 4),
                 "width": int(image.width), "height": int(image.height)
             }
             skin_attachments.setdefault(skin_name, {}).setdefault(slot_name, {})[filename] = attachment
+
             layer_manifest.append({
-                "name": raw_name, "path": list(path), "png": f"images/{filename}.png",
-                "x": left, "y": top, "width": image.width, "height": image.height,
-                "opacity": round(opacity, 6), "visible": visible,
-                "bone": current_bone, "slot": slot_name, "skin": skin_name,
-                "blend_mode": str(getattr(layer, "blend_mode", "normal"))
+                "name": raw_name, "path": list(path), "kind": getattr(layer, "kind", "pixel"),
+                "is_group": False, "png": png_rel, "mask_png": mask_rel,
+                "x": left, "y": top, "width": int(image.width), "height": int(image.height),
+                "opacity": round(effective_opacity, 6), "own_opacity": round(layer_opacity, 6),
+                "visible": visible, "blend_mode": str(getattr(layer, "blend_mode", "normal")),
+                "clipping": is_clipped, "has_mask": has_mask,
+                "has_vector_mask": has_vector_mask, "has_effects": has_effects,
+                "bone": current_bone, "slot": slot_name, "skin": skin_name
             })
 
     walk(psd)
     if not slots:
         raise ValueError("PSD contains no visible raster layers with pixel data")
+
     skins = [{"name": skin, "attachments": attachments}
              for skin, attachments in skin_attachments.items()]
     skeleton = {
@@ -119,14 +171,15 @@ def convert_psd(source: Path, output_dir: Path) -> dict[str, Any]:
         json.dumps(skeleton, ensure_ascii=False, indent=2), encoding="utf-8")
     manifest = {
         "source": source.name, "canvas": {"width": canvas_w, "height": canvas_h},
-        "exported_layers": len(layer_manifest), "skipped_layers": skipped,
-        "layers": layer_manifest,
+        "exported_layers": sum(not item.get("is_group", False) for item in layer_manifest),
+        "groups": sum(bool(item.get("is_group")) for item in layer_manifest),
+        "skipped_layers": skipped, "layers": layer_manifest,
         "notes": [
-            "Each PNG contains the individual layer's own RGBA pixels.",
-            "Layer pixels are not flattened, filtered, composited or alpha-cropped.",
-            "Groups tagged [bone] become Spine bones.",
-            "Layer and ancestor opacity is represented as Spine slot alpha.",
-            "Effects, adjustment layers and clipping appearance are not baked into PNGs."
+            "PNG files are exported from each layer's own topil() pixel data; layer.composite() is not called.",
+            "PNG source alpha is preserved; alpha is not cropped or flattened.",
+            "Layer masks are exported separately under masks/ and described in this manifest.",
+            "PSD layer opacity and ancestor group opacity are represented by Spine slot alpha.",
+            "Layer effects, vector-mask rendering, clipping appearance and adjustment-layer results are not baked into PNGs."
         ]
     }
     (output_dir / "layers_manifest.json").write_text(
