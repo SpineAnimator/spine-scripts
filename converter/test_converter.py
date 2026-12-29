@@ -35,7 +35,11 @@ class ConverterTests(unittest.TestCase):
 
             exported = Image.open(output / "images" / "arm.png").convert("RGBA")
             self.assertEqual(exported.size, (8, 6))
-            self.assertEqual(exported.getpixel((0, 0)), (220, 40, 60, 128))
+            self.assertEqual(exported.getpixel((0, 0))[:3], (220, 40, 60))
+            mask_file = manifest["layers"][0]["mask_png"]
+            self.assertIsNotNone(mask_file)
+            mask = Image.open(output / mask_file).convert("L")
+            self.assertEqual(mask.getpixel((0, 0)), 128)
             skeleton = json.loads((output / "fixture.json").read_text(encoding="utf-8"))
             self.assertEqual(skeleton["skeleton"]["width"], 32)
             self.assertEqual(skeleton["skeleton"]["height"], 24)
