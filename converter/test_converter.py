@@ -17,6 +17,7 @@ class ConverterTests(unittest.TestCase):
 
     def test_sanitizes_paths(self):
         self.assertEqual(safe_name("../bad:name"), "bad_name")
+        self.assertEqual(safe_name(r"..\\folder\\bad:name"), "bad_name")
 
     def test_empty_name(self):
         self.assertEqual(parse_layer_name("")[0], "layer")
