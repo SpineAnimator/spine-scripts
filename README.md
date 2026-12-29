@@ -1,10 +1,10 @@
 # SYMBIOTYC Spine Scripts
 
-## Status: legacy source archive only
+## Status: cloud PSD service client + legacy source archive
 
 This repository retains a historical SYMBIOTYC v7.54 ExtendScript source package under `photoshop/` for provenance and license preservation. It is **not an active tool**, is not part of the current Spine Animator architecture, and must not be executed, deployed, or used in production.
 
-The current browser-based tool is [Spine Animator /spine-scripts](https://spineanimator.github.io/spine-scripts/). It uses the independent browser-side `ag-psd` parser and its own source-preservation and fail-closed checks. It does not invoke an external image editor.
+The active [Spine Animator PSD → Spine 3.8 tool](https://spineanimator.github.io/spine-scripts/) now uses the cloud PSD service client in `psd-to-spine38/`. The browser uploads PSD/PSB in chunks, polls a server-side job, and downloads the ZIP result. It does not parse PSD files in the browser and does not load `ag-psd` or Photopea.
 
 No external-editor runtime, ExtendScript dependency, licensed editor runner, or source-execution CI workflow is part of the active SA pipeline.
 
