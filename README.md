@@ -1,33 +1,47 @@
-# SYMBIOTYC Spine Scripts
+# Spine Scripts — Server-side PSD → Spine converter
 
-## Status: legacy source archive only
+This repository is the active home of the **Spine Scripts web application and server-side conversion service**.
 
-This repository retains a historical SYMBIOTYC v7.54 ExtendScript source package under `photoshop/` for provenance and license preservation. It is **not an active tool**, is not part of the current Spine Animator architecture, and must not be executed, deployed, or used in production.
+## Product contract
 
-The current browser-based tool is [Spine Animator /spine-scripts](https://spineanimator.github.io/spine-scripts/). It uses the independent browser-side `ag-psd` parser and its own source-preservation and fail-closed checks. It does not invoke an external image editor.
+1. A user opens the website and uploads a PSD/PSB file (desktop or mobile).
+2. The website sends the original file to the server using an authenticated, size-limited upload API.
+3. The server creates a conversion job, validates the file, and processes it outside the browser.
+4. The converter exports a Spine project package (JSON, atlas, and images) and validates the output.
+5. The website lets the user download the completed package and inspect job progress.
 
-No external-editor runtime, ExtendScript dependency, licensed editor runner, or source-execution CI workflow is part of the active SA pipeline.
+The browser is a thin upload/progress/download client. It must **not** parse PSD/PSB files or perform the conversion. The production path must not depend on iMac, Photoshop installed on a user's computer, Photopea running in an iframe, or the browser-side `ag-psd` parser.
 
-## Archived source record
+## Repository layout
 
-- Historical source: [PhotoshopToSpine v7.54](photoshop/PhotoshopToSpine_v7.54_SYMBIOTYC.jsx)
-- Original source blob SHA-1: `f5e5b36ade492d7d0a526cd013699a9cb5340ed6`
-- Original attribution: Esoteric Software, copyright 2012–2022.
-- SYMBIOTYC modifications are not an official Esoteric Software release.
-- The source retains its original BSD-style copyright, redistribution conditions, and disclaimer. Preserve these notices if the archive is redistributed.
+- `web/` — website UI and upload/job status/download client.
+- `server/` — server-side upload API, job orchestration, validation, and result delivery.
+- `converter/` — server-side PSD/PSB extraction and Spine package generation.
+- `tests/` — unit, API, conversion-fixture, and end-to-end tests.
+- `photoshop/` — historical ExtendScript source retained for provenance only; it is not the production converter.
 
-The file's historical implementation details are not a supported feature contract. No runtime acceptance, export parity, or Spine Editor compatibility is claimed or planned for this archived source.
+## Conversion requirements
 
-## Active pipeline boundary
+- Accept PSD and PSB from desktop and mobile browsers.
+- Preserve visible layer hierarchy and stable layer names.
+- Exclude hidden layers and hidden groups.
+- Rasterize/merge masks, clipping masks, text, and supported layer effects in the server pipeline.
+- Produce Spine JSON, atlas, and PNG images as a downloadable package.
+- Keep uploads and generated assets private, temporary, and isolated by job ID.
+- Enforce upload limits, file signature/version checks, timeouts, cleanup, and per-job status.
+- Never put API keys, GitHub App private keys, or service credentials in browser code or Git history.
+- Provide deterministic tests with PSD fixtures and validate the generated project with the supported Spine runtime/editor before claiming production compatibility.
 
-The active browser parser is a separate implementation. Its supported PSD/PSB features, source metadata, limitations, and Spine Editor acceptance evidence must be documented and tested independently. Do not attribute browser-parser results to this archived JSX.
+## Deployment boundary
 
-## Repository hygiene
+GitHub Pages may host only the static website. Conversion must run in a server-side worker/service with private temporary storage and a job queue. The frontend communicates with that service over HTTPS. A static GitHub Pages deployment alone cannot execute PSD conversion.
 
-- Preserve upstream attribution and license notices for archived material.
-- Do not add user artwork, generated customer assets, credentials, or licensed Spine binaries.
-- Do not restore an execution workflow for the archived source.
+The implementation must prefer free-tier/self-hostable infrastructure and must not require a paid browser cloud. Provider-specific credentials are configured as server-side secrets only.
 
-## PSD → Spine 3.8
+## Current migration status
 
-[psd-to-spine38/](psd-to-spine38/) is a separate browser page, not part of the archive above and not yet verified with Photopea or Spine Editor.
+The historical `psd-to-spine38/index.html` page is a browser/Photopea prototype, not the production architecture. It must not be treated as the active conversion backend. The migration to the server-side pipeline is in progress; do not claim the server converter is production-ready until upload → conversion → download has passed real PSD/PSB tests.
+
+## Historical source
+
+`photoshop/PhotoshopToSpine_v7.54_SYMBIOTYC.jsx` is retained as a historical source record with its original notices. It is not the repository's product definition and does not make this repository an archive.
