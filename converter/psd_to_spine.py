@@ -17,7 +17,9 @@ def parse_layer_name(raw: str) -> tuple[str, dict[str, str]]:
     return TAG_RE.sub(replace, raw or "").strip() or "layer", tags
 
 def safe_name(value: str) -> str:
-    return INVALID.sub("_", value).strip(" .") or "layer"
+    # Treat PSD names as labels, never as filesystem paths.
+    leaf = (value or "").replace("\\\\", "/").split("/")[-1]
+    return INVALID.sub("_", leaf).strip(" ._") or "layer"
 
 def layer_image(layer: Any):
     """Read this layer's own stored RGBA pixels, not its composite."""
