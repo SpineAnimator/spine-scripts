@@ -18,7 +18,7 @@ def parse_layer_name(raw: str) -> tuple[str, dict[str, str]]:
 
 def safe_name(value: str) -> str:
     # Treat PSD names as labels, never as filesystem paths.
-    leaf = (value or "").replace("\\\\", "/").split("/")[-1]
+    leaf = (value or "").replace(chr(92), "/").split("/")[-1]
     return INVALID.sub("_", leaf).strip(" ._") or "layer"
 
 def layer_image(layer: Any):
