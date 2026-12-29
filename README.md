@@ -1,33 +1,33 @@
-# SYMBIOTYC Spine Scripts
+# Spine Scripts
 
-## Status: legacy source archive only
+**Status: active server-side PSD/PSB → Spine conversion service.**
 
-This repository retains a historical SYMBIOTYC v7.54 ExtendScript source package under `photoshop/` for provenance and license preservation. It is **not an active tool**, is not part of the current Spine Animator architecture, and must not be executed, deployed, or used in production.
+The website at [spineanimator.github.io/spine-scripts](https://spineanimator.github.io/spine-scripts/) is a thin upload/download client. PSD parsing and export run on a Linux server, not in the browser.
 
-The current browser-based tool is [Spine Animator /spine-scripts](https://spineanimator.github.io/spine-scripts/). It uses the independent browser-side `ag-psd` parser and its own source-preservation and fail-closed checks. It does not invoke an external image editor.
+## Conversion pipeline
 
-No external-editor runtime, ExtendScript dependency, licensed editor runner, or source-execution CI workflow is part of the active SA pipeline.
+1. Receive PSD/PSB through the upload UI or \`POST /api/convert\`.
+2. Read each visible raster layer's own RGBA pixels with \`psd-tools\`.
+3. Save each layer as a separate PNG under \`images/\`; export pixel masks separately under \`masks/\`.
+4. Write Spine 3.8 JSON with canvas-relative coordinates, layer dimensions, slots, bones, skins and opacity.
+5. Add \`layers_manifest.json\` with hierarchy, source bounds, visibility, opacity, blend mode, mask/effect flags and exported filenames.
+6. Return a ZIP containing the JSON and image folders.
+
+## Runtime and exclusions
+
+Python 3.12, psd-tools, Pillow and FastAPI. No Adobe API, \`ag-psd\`, Photopea, GIMP, ImageMagick, Photoshop or iMac.
+
+The exporter does not flatten, filter, composite, crop alpha or bake layer effects. See [converter/README.md](converter/README.md) for supported layer data and known PSD limitations.
+
+## Run the API
+
+\`\`\`bash
+pip install -r converter/requirements.txt
+uvicorn app:app --app-dir converter --host 0.0.0.0 --port 8080
+\`\`\`
+
+The frontend calls \`/api/convert\` on the same origin by default. When the API is hosted separately, set \`window.SPINE_CONVERTER_API\` before \`service-client.js\` to the API origin and configure \`CORS_ORIGINS\`.
 
 ## Archived source record
 
-- Historical source: [PhotoshopToSpine v7.54](photoshop/PhotoshopToSpine_v7.54_SYMBIOTYC.jsx)
-- Original source blob SHA-1: `f5e5b36ade492d7d0a526cd013699a9cb5340ed6`
-- Original attribution: Esoteric Software, copyright 2012–2022.
-- SYMBIOTYC modifications are not an official Esoteric Software release.
-- The source retains its original BSD-style copyright, redistribution conditions, and disclaimer. Preserve these notices if the archive is redistributed.
-
-The file's historical implementation details are not a supported feature contract. No runtime acceptance, export parity, or Spine Editor compatibility is claimed or planned for this archived source.
-
-## Active pipeline boundary
-
-The active browser parser is a separate implementation. Its supported PSD/PSB features, source metadata, limitations, and Spine Editor acceptance evidence must be documented and tested independently. Do not attribute browser-parser results to this archived JSX.
-
-## Repository hygiene
-
-- Preserve upstream attribution and license notices for archived material.
-- Do not add user artwork, generated customer assets, credentials, or licensed Spine binaries.
-- Do not restore an execution workflow for the archived source.
-
-## PSD → Spine 3.8
-
-[psd-to-spine38/](psd-to-spine38/) is a separate browser page, not part of the archive above and not yet verified with Photopea or Spine Editor.
+The historical SYMBIOTYC v7.54 ExtendScript source package under \`photoshop/\` is retained only for provenance and license preservation. It is not used by the active converter. Preserve its original BSD-style copyright and redistribution notices if redistributing the archive.
