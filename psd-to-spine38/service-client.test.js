@@ -18,7 +18,7 @@ test('uploads chunks, polls the job and returns the ZIP', async () => {
     if (url.endsWith('/download')) return new Response(zip);
     throw new Error('Unexpected request ' + url);
   };
-  const file = new Blob(['abcdef']);
+  const file = new Blob(['abcdefghijklmnopqrstuvwxyz']);
   file.name = 'character.psd';
   const result = await convertPsd(file, { fetchImpl, sleep: async () => {}, pollInterval: 1000 });
   assert.equal(result.jobId, 'b'.repeat(32));
